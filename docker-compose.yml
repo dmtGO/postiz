@@ -4,11 +4,11 @@ services:
     container_name: postiz
     restart: always
     labels:
+      - "traefik.enable=true"
       - "traefik.http.routers.postizz.rule=Host(`${DOMAIN}`)"
-      - "traefik.http.services.postizz.loadbalancer.server.port=5000"
       - "traefik.http.routers.postizz.entrypoints=websecure"
       - "traefik.http.routers.postizz.tls.certresolver=letsencrypt"
-      - "traefik.enable=true"
+      - "traefik.http.services.postizz.loadbalancer.server.port=5000"
     environment:
       MAIN_URL: "https://${DOMAIN}"
       FRONTEND_URL: "https://${DOMAIN}"
@@ -17,8 +17,11 @@ services:
       DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postiz-postgres:5432/${POSTGRES_DB}"
       REDIS_URL: "redis://postiz-redis:6379"
       BACKEND_INTERNAL_URL: "http://localhost:3000"
+      # Postiz v2.12+ requires a Temporal workflow server:
+      TEMPORAL_ADDRESS: "temporal:7233"
       IS_GENERAL: "true"
       DISABLE_REGISTRATION: "false"
+      RUN_CRON: "true"
 
       STORAGE_PROVIDER: "local"
       UPLOAD_DIRECTORY: "/uploads"
@@ -89,15 +92,16 @@ services:
     volumes:
       - postiz-config:/config/
       - postiz-uploads:/uploads/
-    ports:
-      - 5000:5000
     networks:
       - postiz-network
+      - temporal-network
       - traefik
     depends_on:
       postiz-postgres:
         condition: service_healthy
       postiz-redis:
+        condition: service_healthy
+      temporal:
         condition: service_healthy
 
   postiz-postgres:
@@ -116,7 +120,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 3s
-      retries: 3
+      retries: 5
 
   postiz-redis:
     image: redis:7.2
@@ -126,12 +130,58 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 3s
-      retries: 3
+      retries: 5
     volumes:
       - postiz-redis-data:/data
     networks:
-      - traefik
       - postiz-network
+
+  # -----------------------------------------------------------------
+  #  Temporal (required by Postiz v2.12+). Postgres-only visibility -
+  #  no Elasticsearch needed, which keeps this light and avoids the
+  #  vm.max_map_count host tweak Elasticsearch would otherwise require.
+  # -----------------------------------------------------------------
+  temporal-postgresql:
+    image: postgres:16-alpine
+    container_name: temporal-postgresql
+    restart: always
+    environment:
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: temporal
+    volumes:
+      - temporal-postgres-data:/var/lib/postgresql/data
+    networks:
+      - temporal-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  temporal:
+    image: temporalio/auto-setup:1.28.1
+    container_name: temporal
+    restart: always
+    depends_on:
+      temporal-postgresql:
+        condition: service_healthy
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=temporal
+      - POSTGRES_PWD=temporal
+      - POSTGRES_SEEDS=temporal-postgresql
+      - DYNAMIC_CONFIG_FILE_PATH=config/dynamicconfig/development-sql.yaml
+    volumes:
+      - ./dynamicconfig:/etc/temporal/config/dynamicconfig
+    networks:
+      - temporal-network
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "temporal:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
 volumes:
   postgres-volume:
@@ -142,9 +192,13 @@ volumes:
     external: false
   postiz-uploads:
     external: false
+  temporal-postgres-data:
+    external: false
 
 networks:
   postiz-network:
+    external: false
+  temporal-network:
     external: false
   traefik:
     external: true

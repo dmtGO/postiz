@@ -26,7 +26,7 @@ Postiz will automatically start along with PostgreSQL and Redis containers.
 
 - ✅ **One-command setup** - Instant deployment with Docker Compose  
 - ✅ **HTTPS-ready** - Works perfectly with Traefik SSL setup  
-- ✅ **Self-contained stack** - Includes PostgreSQL + Redis  
+- ✅ **Self-contained stack** - Includes PostgreSQL + Redis + Temporal (required by Postiz v2.12+)  
 - ✅ **Easily configurable** - Just edit `.env` before starting  
 - ✅ **Production-ready** - Persistent volumes for data  
 
@@ -75,8 +75,10 @@ just ensure your `traefik` network exists and this stack will automatically use 
 
 🗂️ Directory Structure
 
-postiz-setup/
+self-hosted-postiz/
 ├── docker-compose.yml
+├── dynamicconfig/
+│   └── development-sql.yaml   # Temporal dynamic config (required)
 ├── .env.example
 └── README.md
 
