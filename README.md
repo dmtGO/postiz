@@ -13,9 +13,10 @@ For a complete step-by-step setup guide, watch my YouTube tutorial:
 ## 🚀 Quick Start
 
 ```bash
-git clone https://github.com/softsweb/postiz-setup.git
-cd postiz-setup
+git clone https://github.com/softsweb/self-hosted-postiz.git
+cd self-hosted-postiz
 cp .env.example .env
+# edit .env (set DOMAIN, passwords, JWT_SECRET), then:
 docker compose up -d
 ```
 
